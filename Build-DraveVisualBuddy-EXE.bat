@@ -17,12 +17,12 @@ rem 0.7: jouw gegevens in dist eerst bewaren (inloggen, instellingen, logboek), 
 if exist _bewaar rmdir /s /q _bewaar
 mkdir _bewaar
 if exist "dist\DraveVisualBuddy\browserdata" xcopy /e /i /y /q "dist\DraveVisualBuddy\browserdata" "_bewaar\browserdata" >nul
-for %%f in (buddy_instellingen.json instellingen.txt handen_logboek.txt handen_terug.json) do if exist "dist\DraveVisualBuddy\%%f" copy /y "dist\DraveVisualBuddy\%%f" _bewaar\ >nul
+for %%f in (buddy_instellingen.json instellingen.txt handen_logboek.txt handen_terug.json mijn_gegevens.json) do if exist "dist\DraveVisualBuddy\%%f" copy /y "dist\DraveVisualBuddy\%%f" _bewaar\ >nul
 %PY% -m PyInstaller --noconfirm --clean --windowed --onedir --name DraveVisualBuddy --icon assets\icon.ico --hidden-import lezer --hidden-import stem --hidden-import uitspraak --hidden-import browser --hidden-import handen --hidden-import klusjes --hidden-import bescherm --hidden-import handen_qt --hidden-import send2trash --collect-all PyQt6 --collect-all uiautomation --collect-all comtypes --collect-all neuvoice --collect-binaries onnxruntime --collect-all sounddevice main.py
 if errorlevel 1 ( echo BOUWEN MISLUKT & pause & exit /b 1 )
 if not exist "dist\DraveVisualBuddy\DraveVisualBuddy.exe" ( echo GEEN EXE GEVONDEN & pause & exit /b 1 )
 xcopy /e /i /y assets "dist\DraveVisualBuddy\assets" >nul
 if exist "_bewaar\browserdata" xcopy /e /i /y /q "_bewaar\browserdata" "dist\DraveVisualBuddy\browserdata" >nul
-for %%f in (buddy_instellingen.json instellingen.txt handen_logboek.txt handen_terug.json) do if exist "_bewaar\%%f" copy /y "_bewaar\%%f" "dist\DraveVisualBuddy\" >nul
+for %%f in (buddy_instellingen.json instellingen.txt handen_logboek.txt handen_terug.json mijn_gegevens.json) do if exist "_bewaar\%%f" copy /y "_bewaar\%%f" "dist\DraveVisualBuddy\" >nul
 if exist DraveVisualBuddy_snelgids.pdf copy /y DraveVisualBuddy_snelgids.pdf "dist\DraveVisualBuddy\" >nul
 echo KLAAR: dist\DraveVisualBuddy\DraveVisualBuddy.exe

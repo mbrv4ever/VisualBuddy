@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Drave Visual Buddy 0.9 - leest voor wat er op je scherm staat, kijkt je pc na, beschermt en helpt met instellingen.
+# Drave Visual Buddy 0.10 - leest voor wat er op je scherm staat, kijkt je pc na, beschermt en helpt met instellingen.
 # Voor blinden, slechtzienden en iedereen die het lastig vindt op de pc.
 # 0.5: alles in EEN venster: links de Buddy-knoppen, rechts de Buddy Browser.
 #      "Openen met..." opent de Buddy Browser hier, of een eigen programma (Chrome, Edge, Word...).
@@ -10,13 +10,16 @@
 #      (20 klusjes: zoeken in gewone taal, uitleg, of na JA zelf doen met Terugzetten). Gedeelde schermen: handen_qt.
 # 0.9: mail in de Buddy Browser: "Lees deze mail" en "Controleer deze mail" (afzender, trucjes, links die liegen ->
 #      verdachte links ROOD omlijnd in de mail). Je logt zelf in; Buddy ziet je wachtwoord nooit en verandert niets.
+# 0.10: FORMULIER INVULLEN in de Buddy Browser: veld voor veld, Buddy vraagt het altijd eerst (JA/NEE), leest terug,
+#       en drukt pas op Versturen na een laatste JA. "Mijn gegevens" (naam, adres, e-mail) staat alleen op deze pc.
+#       Wachtwoorden: NOOIT (je typt ze zelf). Bank- en betaalgegevens: NOOIT.
 # Dravenlock (Roger & Claudio), 19-11-2026. Donationware: paypal.me/roger076
-import os, sys, time, threading, locale, traceback, webbrowser, ctypes, json, subprocess
+import os, sys, re, time, threading, locale, traceback, webbrowser, ctypes, json, subprocess
 
 HERE = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "cache")
 os.makedirs(CACHE, exist_ok=True)
-VERSIE = "0.9"
+VERSIE = "0.10"
 try:
     NL = (locale.getlocale()[0] or "nl").lower().startswith(("nl", "dutch"))
 except Exception:
@@ -59,8 +62,8 @@ TX = {
     "gaat_open": ("%s gaat open. Ga erheen en druk op F9 of F8: dan lees ik dat venster.", "%s is opening. Go there and press F9 or F8: I'll read that window."),
     "niet_open": ("%s openen lukt niet.", "Could not open %s."),
     "gestopt": ("Gestopt.", "Stopped."),
-    "info": ("Drave Visual Buddy %s - testversie.\nDravenlock (Roger & Claudio).\n\nBuddy leest alleen. Hij klikt, typt en verstuurt niets.\nPc-hulp verandert alleen iets als jij op Ja drukt.\nAlles blijft op je eigen pc.\n\nSteun ons: paypal.me/roger076\nVragen: service@dravenlock.nl",
-             "Drave Visual Buddy %s - test version.\nDravenlock (Roger & Claudio).\n\nBuddy only reads. It does not click, type or send.\nPc help only changes things when you press Yes.\nEverything stays on your pc.\n\nSupport us: paypal.me/roger076\nQuestions: service@dravenlock.nl"),
+    "info": ("Drave Visual Buddy %s - testversie.\nDravenlock (Roger & Claudio).\n\nBuddy leest voor. Hij vult alleen een formulier in of verstuurt iets als jij op Ja drukt.\nWachtwoorden en bankgegevens vult hij nooit in.\nPc-hulp verandert alleen iets als jij op Ja drukt.\nAlles blijft op je eigen pc.\n\nSteun ons: paypal.me/roger076\nVragen: service@dravenlock.nl",
+             "Drave Visual Buddy %s - test version.\nDravenlock (Roger & Claudio).\n\nBuddy reads aloud. It only fills in or sends a form when you press Yes.\nIt never fills in passwords or bank details.\nPc help only changes things when you press Yes.\nEverything stays on your pc.\n\nSupport us: paypal.me/roger076\nQuestions: service@dravenlock.nl"),
     "pc": ("Pc-hulp", "Pc help"),
     "pc_titel": ("Pc-hulp: ik kijk je pc na", "Pc help: I check your pc"),
     "pc_terug": ("◀  Terug naar de browser", "◀  Back to the browser"),
@@ -90,6 +93,57 @@ TX = {
              "F9 = overview  |  F8 = read  |  F7 = selection  |  F10 = stop  |  F1 = info"),
 }
 def T(k): return TX[k][0 if NL else 1]
+def N(nl, en): return nl if NL else en
+
+
+# 0.10: "Mijn gegevens" - alleen op deze pc, in de map van Buddy
+GEG_JSON = os.environ.get("BUDDY_GEG") or os.path.join(HERE, "mijn_gegevens.json")
+GEG_VELDEN = [("voornaam", "Voornaam", "First name"), ("achternaam", "Achternaam", "Last name"),
+              ("straat", "Straat", "Street"), ("huisnummer", "Huisnummer", "House number"),
+              ("postcode", "Postcode", "Postal code"), ("woonplaats", "Woonplaats", "City"),
+              ("land", "Land", "Country"), ("email", "E-mail", "E-mail")]
+
+
+def lees_geg():
+    try:
+        with open(GEG_JSON, encoding="utf-8") as f:
+            d = json.load(f)
+            return {k: str(v).strip() for k, v in d.items() if k in dict((x[0], 1) for x in GEG_VELDEN)}
+    except Exception:
+        return {}
+
+
+def gegeven_voor(v, geg):
+    """Welk stukje van Mijn gegevens past bij dit veld? (alleen gewone tekst/e-mail velden)"""
+    if v.get("soort") not in ("tekst", "email") or not geg:
+        return None
+    ac = (v.get("ac") or "").lower()
+    s = " ".join([v.get("label") or "", v.get("naam") or "", v.get("id") or "", ac]).lower()
+    vol = (geg.get("voornaam", "") + " " + geg.get("achternaam", "")).strip()
+    adr = (geg.get("straat", "") + " " + geg.get("huisnummer", "")).strip()
+    acmap = {"given-name": "voornaam", "family-name": "achternaam", "name": "vol", "email": "email",
+             "street-address": "adr", "address-line1": "adr", "postal-code": "postcode",
+             "address-level2": "woonplaats", "country-name": "land", "country": "land"}
+    sleutel = None
+    for tok in ac.split():
+        if tok in acmap:
+            sleutel = acmap[tok]
+    if not sleutel:
+        if v.get("soort") == "email" or re.search(r"e-?mail", s):
+            sleutel = "email"
+        elif re.search(r"tel|phone|mobiel|gsm|gebruik|user|login|account|wachtw|bedrijf|company|zoek|search", s):
+            return None
+        else:
+            for pat, k in ((r"postcode|zip|postal", "postcode"), (r"huisn|house.?n|huisnr", "huisnummer"),
+                           (r"woonplaats|plaats|city|stad|town|locality", "woonplaats"), (r"straat|street", "straat"),
+                           (r"adres|address", "adr"), (r"voornaam|first.?name|given|fname", "voornaam"),
+                           (r"achternaam|last.?name|surname|family|lname", "achternaam"), (r"\bland\b|country", "land"),
+                           (r"naam|name", "vol")):
+                if re.search(pat, s):
+                    sleutel = k
+                    break
+    w = {"vol": vol, "adr": adr}.get(sleutel) if sleutel in ("vol", "adr") else geg.get(sleutel or "", "")
+    return w or None
 
 user32 = ctypes.windll.user32 if os.name == "nt" else None
 WM_HOTKEY, VK_F7, VK_F8, VK_F9, VK_F10 = 0x0312, 0x76, 0x77, 0x78, 0x79
@@ -151,7 +205,7 @@ def main():
     from PyQt6.QtCore import Qt, QUrl, pyqtSignal, QObject, QTimer, QEvent, QRectF
     from PyQt6.QtGui import QFont, QShortcut, QKeySequence, QIcon, QPainter, QColor, QPen
     from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit,
-                                 QLabel, QTextEdit, QMenu, QFileDialog, QDialog, QFrame, QStackedWidget, QScrollArea)
+                                 QLabel, QTextEdit, QMenu, QFileDialog, QDialog, QFrame, QStackedWidget, QScrollArea, QGridLayout)
     import handen                                                # 0.7: de gedeelde handen (DraveHanden)
     import handen_qt                                             # 0.8: gedeelde schermen Bescherm + Instellingen
     from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -263,6 +317,8 @@ def main():
     b_pc = knop(T("pc"), "pc", 52, F_GROOT)                     # 0.7
     b_mail_lees = knop(T("mail_lees"), "lees")                   # 0.9
     b_mail_check = knop(T("mail_check")); b_mail_check.setStyleSheet("background:#7a3a20; border-color:#ffa070;")
+    b_form = knop(N("Formulier invullen", "Fill in form")); b_form.setStyleSheet("background:#5a2e6e; border-color:#e08cff;")   # 0.10
+    b_geg = knop(N("Mijn gegevens", "My details"))
     b_boven = knop(T("bovenop_uit")); b_info = knop(T("info_knop"))
     melding_lbl = QLabel(""); melding_lbl.setWordWrap(True); melding_lbl.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold))
     melding_lbl.setStyleSheet("color:#ffdc5a;")
@@ -275,6 +331,7 @@ def main():
     r = QHBoxLayout(); r.addWidget(b_trager); r.addWidget(tempo_lbl); r.addWidget(b_sneller); L.addLayout(r)
     L.addWidget(b_open); L.addWidget(b_pc)
     r = QHBoxLayout(); r.addWidget(b_mail_lees); r.addWidget(b_mail_check); L.addLayout(r)
+    r = QHBoxLayout(); r.addWidget(b_form); r.addWidget(b_geg); L.addLayout(r)
     r = QHBoxLayout(); r.addWidget(b_boven); r.addWidget(b_info); L.addLayout(r)
     L.addWidget(melding_lbl); L.addWidget(tekstvak, 1); L.addWidget(hulp)
     links = QFrame(); links.setObjectName("links"); links.setLayout(L); links.setFixedWidth(400)
@@ -293,7 +350,19 @@ def main():
     R1.addWidget(adres, 1)
     for x in (b_ga, b_lm, b_klik, b_zmin, b_zplus):
         R1.addWidget(x)
-    R = QVBoxLayout(); R.setContentsMargins(10, 12, 12, 12); R.setSpacing(8); R.addLayout(R1); R.addWidget(view, 1)
+    # 0.10: de formulier-vraag, groot boven de pagina
+    fvraag = QFrame(); fvraag.setObjectName("vraag")
+    fvraag_lbl = QLabel(""); fvraag_lbl.setWordWrap(True); fvraag_lbl.setFont(QFont("Segoe UI", 17, QFont.Weight.Bold))
+    finvoer = QLineEdit(); finvoer.setFont(QFont("Segoe UI", 18, QFont.Weight.Bold)); finvoer.setMinimumHeight(54)
+    finvoer.setStyleSheet("background:#ffffff; color:#000000; border:3px solid #ffdc5a; border-radius:10px; padding:4px 12px;")
+    b_fja, b_fnee = knop(T("pc_ja"), "ja", 64), knop(T("pc_nee"), "nee", 64)
+    b_fover = knop(N("Overslaan", "Skip"), None, 64, F_GROOT); b_fstop = knop(N("Stop invullen", "Stop filling"), "stop", 64, F_GROOT)
+    fq = QVBoxLayout(fvraag); fq.setContentsMargins(16, 12, 16, 12); fq.setSpacing(10); fq.addWidget(fvraag_lbl); fq.addWidget(finvoer)
+    fh = QHBoxLayout(); fh.setSpacing(16)
+    for x in (b_fja, b_fnee, b_fover, b_fstop):
+        fh.addWidget(x)
+    fq.addLayout(fh); fvraag.hide()
+    R = QVBoxLayout(); R.setContentsMargins(10, 12, 12, 12); R.setSpacing(8); R.addLayout(R1); R.addWidget(fvraag); R.addWidget(view, 1)
     rechts_br = QWidget(); rechts_br.setLayout(R)
 
     # 0.7: rechts kan ook de Pc-hulp staan
@@ -666,6 +735,250 @@ def main():
             QTimer.singleShot(15000, lambda: melding_lbl.setStyleSheet("color:#ffdc5a;"))
         _mail(klaar)
 
+
+    # ---------- 0.10: formulier invullen (veld voor veld, ALTIJD eerst JA; wachtwoord en bank NOOIT)
+    F = {"aan": False, "velden": [], "i": 0, "fase": "", "waarde": None, "gedaan": [], "knop": "", "geg": {}}
+
+    def f_weg():
+        F.update(aan=False, fase="", waarde=None); fvraag.hide(); finvoer.clear()
+
+    def f_toon(tekst, ja, nee, invoer=False, voor=(), over=True):
+        fvraag_lbl.setText(tekst)
+        b_fja.setText(ja)
+        b_fnee.setVisible(bool(nee)); b_fnee.setText(nee or "")
+        b_fover.setVisible(over)
+        finvoer.setVisible(invoer)
+        fvraag.show()
+        if invoer:
+            finvoer.clear(); finvoer.setFocus()
+        zinnen = list(voor) + [tekst]
+        toon_regels(zinnen); spreek(zinnen)
+
+    def f_start():
+        stem.stil(); toon_pc(False); naar_browser(); f_weg()
+        if st["lm"]:
+            pagina.runJavaScript(br.LEESMODUS_JS % "false"); st["lm"] = False; zet_lm_knop()
+        melding(T("bezig"))
+
+        def klaar(r):
+            velden = (r or {}).get("velden") or []
+            if not velden:
+                z = N("Ik zie op deze pagina geen formulier om in te vullen.", "I see no form to fill in on this page.")
+                melding(z); toon_regels([z]); spreek([z]); return
+            F.update(aan=True, velden=velden, i=0, gedaan=[], knop=(r.get("knop") or "").strip(), geg=lees_geg(), waarde=None)
+            namen = [v.get("label") or N("zonder naam", "no name") for v in velden]
+            voor = [N("Ik zie %d veld(en): %s.", "I see %d field(s): %s.") % (len(velden), ", ".join(namen[:12])),
+                    N("We gaan ze een voor een langs. Ik vul pas iets in als jij Ja zegt. Overslaan en Stop kan altijd.",
+                      "We go through them one by one. I only fill something in when you say Yes. You can always Skip or Stop.")]
+            melding(""); f_veld(voor)
+        pagina.runJavaScript(br.VELDEN_JS, klaar)
+
+    def f_kop():
+        v = F["velden"][F["i"]]
+        s = N("Veld %d van %d: %s.", "Field %d of %d: %s.") % (F["i"] + 1, len(F["velden"]), v.get("label") or N("een veld zonder naam", "a field without a name"))
+        if v.get("verplicht"):
+            s += N(" Dit moet ingevuld worden.", " This is required.")
+        return s
+
+    def f_veld(voor=()):
+        if not F["aan"]:
+            return
+        if F["i"] >= len(F["velden"]):
+            f_einde(voor); return
+        v = F["velden"][F["i"]]; F["waarde"] = None; s = v.get("soort")
+        pagina.runJavaScript(br.FOCUS_JS % F["i"])
+        verder = N("Verder", "Next")
+        if s == "wachtwoord":
+            F["fase"] = "zelf"; view.setFocus()
+            f_toon(f_kop() + N(" Dit is een wachtwoord. Dat typ je zelf, ik kijk niet mee en ik onthoud het niet. Typ het in het vak op de pagina en druk dan op Verder.",
+                               " This is a password. You type it yourself; I don't look and I don't remember it. Type it in the box on the page, then press Next."),
+                   verder, None, voor=voor)
+            return
+        if s == "betaal":
+            F["fase"] = "zelf"
+            f_toon(f_kop() + N(" Dit gaat over je bank, je pas of geld. Dat vul ik nooit in. Doe dat alleen zelf, en alleen als je de site echt vertrouwt. Druk op Verder.",
+                               " This is about your bank, card or money. I never fill that in. Only do it yourself, and only if you really trust the site. Press Next."),
+                   verder, None, voor=voor)
+            return
+        if v.get("waarde") and s in ("tekst", "email", "keuze", "rondje"):
+            F["fase"] = "laten"
+            f_toon(f_kop() + N(" Er staat al: %s. Laten staan?", " It already says: %s. Keep it?") % v["waarde"], T("pc_ja"), T("pc_nee"), voor=voor)
+            return
+        f_vraag_waarde(voor)
+
+    def f_vraag_waarde(voor=(), metkop=True):
+        v = F["velden"][F["i"]]; s = v.get("soort"); k = (f_kop() + " ") if metkop else ""
+        verder = N("Verder", "Next")
+        if s == "vinkje":
+            F["fase"] = "vinkje"
+            f_toon(k + N("Zal ik dit aanvinken? Ja of nee.", "Shall I tick this? Yes or no."), T("pc_ja"), T("pc_nee"), voor=voor); return
+        if s in ("keuze", "rondje"):
+            F["fase"] = "kies"
+            ops = [(n + 1, o) for n, o in enumerate(v.get("opties") or []) if o]
+            if len(ops) <= 15:
+                t = N("Typ het nummer van je keuze en druk op Verder. Je kunt kiezen uit: %s.", "Type the number of your choice and press Next. You can choose: %s.") % \
+                    ", ".join("%d: %s" % x for x in ops)
+            else:
+                t = N("Er zijn %d keuzes. Typ wat je kiest, bijvoorbeeld %s, of een nummer, en druk op Verder.",
+                      "There are %d choices. Type what you choose, for example %s, or a number, and press Next.") % (len(ops), ops[1][1] if len(ops) > 1 else ops[0][1])
+            f_toon(k + t, verder, None, invoer=True, voor=voor); return
+        sug = gegeven_voor(v, F["geg"])
+        if sug:
+            F["fase"] = "voorstel"; F["waarde"] = sug
+            f_toon(k + N("Zal ik invullen: %s? Ja of nee.", "Shall I fill in: %s? Yes or no.") % sug, T("pc_ja"), T("pc_nee"), voor=voor); return
+        F["fase"] = "typ"
+        f_toon(k + N("Typ in het witte vak wat ik moet invullen en druk op Verder.", "Type in the white box what I should fill in and press Next."),
+               verder, None, invoer=True, voor=voor)
+
+    def f_zoek_optie(v, t):
+        ops = v.get("opties") or []
+        if t.isdigit():
+            n = int(t) - 1
+            return n if 0 <= n < len(ops) and ops[n] else None
+        tl = t.lower()
+        for n, o in enumerate(ops):
+            if o and o.lower() == tl:
+                return n
+        for n, o in enumerate(ops):
+            if o and tl in o.lower():
+                return n
+        return None
+
+    def f_vul(waarde):
+        v = F["velden"][F["i"]]
+        if v.get("soort") in ("wachtwoord", "betaal"):                # nooit
+            return
+        F["fase"] = "bezig"
+
+        def klaar(uit):
+            if v.get("soort") == "vinkje":
+                toon = N("aangevinkt", "ticked") if waarde else N("niet aangevinkt", "not ticked")
+            else:
+                toon = uit if uit else str(waarde)
+            F["gedaan"].append((v.get("label") or "?", toon))
+            F["i"] += 1
+            f_veld([N("Ingevuld: %s.", "Filled in: %s.") % toon])
+        pagina.runJavaScript(br.VUL_JS % (F["i"], json.dumps(waarde)), klaar)
+
+    def f_einde(voor=()):
+        if not F["gedaan"]:
+            f_weg(); z = N("Klaar. Ik heb niets ingevuld, dus ik verstuur ook niets.", "Done. I filled in nothing, so I send nothing.")
+            melding(z); toon_regels(list(voor) + [z]); spreek(list(voor) + [z]); return
+        F["fase"] = "versturen"
+        som = [N("Klaar met alle velden. Dit heb ik ingevuld:", "All fields done. This is what I filled in:")] + ["%s: %s." % x for x in F["gedaan"]]
+        knop_naam = F["knop"] or N("Versturen", "Send")
+        f_toon(N("Zal ik op de knop %s drukken? Dan wordt het verstuurd. Ja of nee.", "Shall I press the button %s? Then it gets sent. Yes or no.") % knop_naam,
+               T("pc_ja"), T("pc_nee"), voor=list(voor) + som, over=False)
+
+    def f_verstuur():
+        f_weg()
+
+        def klaar(r):
+            if r:
+                z = N("Ik heb op de knop gedrukt. Wacht even tot de pagina verder gaat, en druk dan op F9 om te horen wat er staat.",
+                      "I pressed the button. Wait for the page to continue, then press F9 to hear what it says.")
+            else:
+                z = N("Ik vind geen knop om te versturen. Druk zelf op de knop als je dat wilt.", "I can't find a send button. Press it yourself if you want.")
+            melding(z); spreek([z])
+        pagina.runJavaScript(br.VERSTUUR_JS, klaar)
+
+    def f_ja():
+        if not F["aan"]:
+            return
+        fase = F["fase"]; v = F["velden"][F["i"]] if F["i"] < len(F["velden"]) else {}
+        if fase == "zelf":
+            F["i"] += 1; f_veld()
+        elif fase == "laten":
+            F["i"] += 1; f_veld([N("Goed, dat laat ik staan.", "Okay, I'll keep it.")])
+        elif fase in ("voorstel", "bevestig"):
+            f_vul(F["waarde"])
+        elif fase == "vinkje":
+            f_vul(True)
+        elif fase == "typ":
+            t = finvoer.text().strip()
+            if not t:
+                spreek([N("Het witte vak is nog leeg. Typ eerst iets, of druk op Overslaan.", "The white box is still empty. Type something first, or press Skip.")]); return
+            F["waarde"] = t; F["fase"] = "bevestig"
+            f_toon(N("Ik vul in: %s. Goed zo? Ja of nee.", "I'll fill in: %s. Is that right? Yes or no.") % t, T("pc_ja"), T("pc_nee"))
+        elif fase == "kies":
+            t = finvoer.text().strip(); n = f_zoek_optie(v, t) if t else None
+            if n is None:
+                spreek([N("Dat vind ik niet in de lijst. Typ een nummer of de naam, of druk op Overslaan.", "I can't find that in the list. Type a number or the name, or press Skip.")]); return
+            F["waarde"] = n; F["fase"] = "bevestig"
+            f_toon(N("Ik kies: %s. Goed zo? Ja of nee.", "I'll choose: %s. Is that right? Yes or no.") % v["opties"][n], T("pc_ja"), T("pc_nee"))
+        elif fase == "versturen":
+            f_verstuur()
+
+    def f_nee():
+        if not F["aan"]:
+            return
+        fase = F["fase"]; v = F["velden"][F["i"]] if F["i"] < len(F["velden"]) else {}
+        if fase == "laten":
+            f_vraag_waarde(metkop=False)
+        elif fase == "voorstel":
+            F["fase"] = "typ"
+            f_toon(N("Goed. Typ dan zelf in het witte vak wat ik moet invullen en druk op Verder.", "Okay. Then type in the white box what I should fill in and press Next."),
+                   N("Verder", "Next"), None, invoer=True)
+        elif fase == "vinkje":
+            f_vul(False)
+        elif fase == "bevestig":
+            if v.get("soort") in ("keuze", "rondje"):
+                f_vraag_waarde(metkop=False)
+            else:
+                F["fase"] = "typ"
+                f_toon(N("Goed. Typ het opnieuw in het witte vak en druk op Verder.", "Okay. Type it again in the white box and press Next."),
+                       N("Verder", "Next"), None, invoer=True)
+        elif fase == "versturen":
+            f_weg(); z = N("Goed, ik verstuur niets. Je kunt alles zelf nakijken en zelf op de knop drukken.",
+                           "Okay, I send nothing. You can check everything yourself and press the button yourself.")
+            melding(z); spreek([z])
+
+    def f_over():
+        if F["aan"] and F["fase"] not in ("bezig", "versturen"):
+            F["i"] += 1; f_veld([N("Overgeslagen.", "Skipped.")])
+
+    def f_stop():
+        if F["aan"]:
+            f_weg(); z = N("Gestopt met invullen. Er is niets verstuurd.", "Stopped filling in. Nothing was sent.")
+            melding(z); spreek([z])
+
+    def f_pagina_weg():
+        if F["aan"]:
+            f_weg(); z = N("De pagina veranderde. Ik ben gestopt met invullen.", "The page changed. I stopped filling in.")
+            melding(z); spreek([z])
+
+    def gegevens_venster():
+        stem.stil()
+        d = QDialog(w); d.setWindowTitle(N("Mijn gegevens", "My details")); d.setStyleSheet(w.styleSheet()); d.resize(720, 640)
+        v = QVBoxLayout(d); v.setContentsMargins(24, 20, 24, 20); v.setSpacing(12)
+        uitleg = QLabel(N("Buddy kan dit voor je invullen op een formulier. Hij vraagt het altijd eerst.\n"
+                          "Dit blijft alleen op deze pc, in de map van Buddy.\nWachtwoorden en bankgegevens vult Buddy NOOIT in.",
+                          "Buddy can fill this in on a form for you. He always asks first.\n"
+                          "This stays only on this pc, in Buddy's folder.\nBuddy NEVER fills in passwords or bank details."))
+        uitleg.setWordWrap(True); uitleg.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold)); uitleg.setStyleSheet("color:#ffdc5a;")
+        v.addWidget(uitleg)
+        g = QGridLayout(); g.setHorizontalSpacing(14); g.setVerticalSpacing(10)
+        geg = lees_geg(); vakken = {}
+        for n, (k, nl, en) in enumerate(GEG_VELDEN):
+            l = QLabel(N(nl, en)); l.setFont(F_GROOT)
+            e = QLineEdit(geg.get(k, "")); e.setFont(F_GROOT); e.setMinimumHeight(44)
+            g.addWidget(l, n, 0); g.addWidget(e, n, 1); vakken[k] = e
+        v.addLayout(g)
+        k1, k2 = knop(N("Opslaan", "Save"), "lees", 52, F_GROOT), knop(T("sluit"), None, 52, F_GROOT)
+
+        def bewaar():
+            try:
+                with open(GEG_JSON, "w", encoding="utf-8") as f:
+                    json.dump({k: e.text().strip() for k, e in vakken.items()}, f, ensure_ascii=False, indent=1)
+                z = N("Opgeslagen.", "Saved.")
+            except Exception as ex:
+                z = T("fout") % ex
+            melding(z); spreek([z]); d.accept()
+        k1.clicked.connect(bewaar); k2.clicked.connect(d.reject)
+        h = QHBoxLayout(); h.addWidget(k1); h.addWidget(k2); v.addLayout(h)
+        spreek([N("Mijn gegevens. Vul in wat Buddy voor je mag invullen, en druk op Opslaan.", "My details. Fill in what Buddy may fill in for you, and press Save.")])
+        d.exec()
+
     # ---------- een knop of sneltoets: wat moet Buddy doen?
     def stoppen():
         stem.stil(); pagina.runJavaScript(br.MARKEER_JS % -1); melding(T("gestopt"))
@@ -760,6 +1073,10 @@ def main():
     b_info.clicked.connect(info)
     b_pc.clicked.connect(lambda: (naar_browser(), pc_nakijken()))       # 0.7
     b_mail_lees.clicked.connect(mail_lees); b_mail_check.clicked.connect(mail_check)     # 0.9
+    b_form.clicked.connect(f_start); b_geg.clicked.connect(gegevens_venster)                # 0.10
+    b_fja.clicked.connect(f_ja); b_fnee.clicked.connect(f_nee); b_fover.clicked.connect(f_over); b_fstop.clicked.connect(f_stop)
+    finvoer.returnPressed.connect(f_ja)
+    view.loadStarted.connect(f_pagina_weg)
     b_pc_terug.clicked.connect(lambda: (stem.stil(), toon_pc(False)))
     b_pc_opnieuw.clicked.connect(pc_nakijken)
     b_pc_ruim.clicked.connect(lambda: pc_vraag("ruim")); b_pc_prul.clicked.connect(lambda: pc_vraag("prul"))
@@ -878,6 +1195,21 @@ def main():
     if os.environ.get("BUDDY_PCVRAAG"):                            # 0.7: alleen de vraag tonen (NOOIT ja drukken)
         _t3, _s3 = os.environ["BUDDY_PCVRAAG"].split("|", 1)
         QTimer.singleShot(int(float(_t3) * 1000), lambda: pc_vraag(_s3))
+    if os.environ.get("BUDDY_FORM"):                               # 0.10: "sec" of "sec|ja,typ:Hallo,over,..." (NOOIT versturen)
+        _t11, _, _s11 = os.environ["BUDDY_FORM"].partition("|")
+        QTimer.singleShot(int(float(_t11) * 1000), f_start)
+
+        def _stap(lijst):
+            if not lijst or not F["aan"] or F["fase"] == "versturen":
+                return
+            a = lijst[0]
+            if a.startswith("typ:"):
+                finvoer.setText(a[4:]); f_ja()
+            else:
+                {"ja": f_ja, "nee": f_nee, "over": f_over}.get(a, lambda: None)()
+            QTimer.singleShot(1500, lambda: _stap(lijst[1:]))
+        if _s11:
+            QTimer.singleShot(int(float(_t11) * 1000) + 2500, lambda: _stap(_s11.split(",")))
     if os.environ.get("BUDDY_SHOT"):
         def foto():
             w.grab().save(os.path.join(CACHE, "shot.png")); app.quit()

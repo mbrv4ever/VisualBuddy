@@ -215,6 +215,116 @@ ROOD_JS = r"""
 """
 
 
+# 0.10: FORMULIER INVULLEN. Buddy zoekt de invulvelden van het formulier. Wachtwoorden en betaal-/bankvelden
+# worden herkend en NOOIT ingevuld of uitgelezen. Invullen en versturen gebeurt pas na JA van de gebruiker.
+VELDEN_JS = r"""
+(function(){
+  const zicht=e=>{const r=e.getBoundingClientRect(); const s=getComputedStyle(e); return r.width>0&&r.height>0&&s.visibility!='hidden'&&s.display!='none';};
+  const schoon=t=>(t||'').replace(/\s+/g,' ').trim();
+  const labelVan=e=>{
+    let t='';
+    if(e.id){try{const l=document.querySelector('label[for="'+CSS.escape(e.id)+'"]'); if(l) t=l.innerText;}catch(x){}}
+    if(!t){const l=e.closest('label'); if(l) t=l.innerText;}
+    if(!t&&e.getAttribute('aria-labelledby')){t=e.getAttribute('aria-labelledby').split(/\s+/).map(x=>{const n=document.getElementById(x); return n?n.innerText:'';}).join(' ');}
+    if(!t) t=e.getAttribute('aria-label')||e.placeholder||e.title||'';
+    if(!t&&e.name) t=e.name.replace(/[_\-\[\]]+/g,' ');
+    return schoon(t).slice(0,120);
+  };
+  const BETAAL=/iban|rekening|bank ?account|creditcard|credit ?card|kaartnummer|card ?number|cardnumber|cvc|cvv|security ?code|vervaldatum|expir|\bbsn\b|burgerservice|pincode|\bpin\b/i;
+  const OVER=new Set(['hidden','submit','button','image','reset','file','range','color']);
+  let lijst=[]; const radios={};
+  for(const e of document.querySelectorAll('input,textarea,select')){
+    const tp=(e.type||'text').toLowerCase();
+    if(e.tagName=='INPUT'&&OVER.has(tp)) continue;
+    if(e.disabled||e.readOnly||!zicht(e)||e.closest('#__buddyLees')) continue;
+    const label=labelVan(e); const ac=(e.getAttribute('autocomplete')||'').toLowerCase();
+    const sleutel=[label,e.name||'',e.id||'',ac].join(' ');
+    let soort;
+    if(tp=='password') soort='wachtwoord';
+    else if(ac.startsWith('cc-')||BETAAL.test(sleutel)) soort='betaal';
+    else if(e.tagName=='SELECT') soort='keuze';
+    else if(tp=='checkbox') soort='vinkje';
+    else if(tp=='radio') soort='rondje';
+    else soort=(tp=='email')?'email':'tekst';
+    if(soort=='rondje'){
+      const g=e.name||('_r'+lijst.length);
+      if(radios[g]!==undefined){const it=lijst[radios[g]]; it.els.push(e); it.opties.push(label||e.value); if(e.checked) it.waarde=label||e.value; continue;}
+      const fs=e.closest('fieldset'); const lg=fs&&fs.querySelector('legend');
+      radios[g]=lijst.length;
+      lijst.push({els:[e],soort:'rondje',label:schoon(lg?lg.innerText:'')||schoon(g.replace(/[_\-\[\]]+/g,' ')),opties:[label||e.value],
+                  waarde:e.checked?(label||e.value):'',verplicht:!!e.required,naam:e.name||'',id:e.id||'',ac:ac,type:tp});
+      continue;
+    }
+    const it={els:[e],soort:soort,label:label,naam:e.name||'',id:e.id||'',ac:ac,type:tp,verplicht:!!e.required,opties:[],waarde:''};
+    if(soort=='keuze'){it.opties=[...e.options].map(o=>(o.index===0&&o.value==='')?'':schoon(o.text)); it.waarde=e.selectedIndex>=0?it.opties[e.selectedIndex]:'';}
+    else if(soort=='vinkje'){it.waarde=e.checked?'aan':'';}
+    else if(soort=='tekst'||soort=='email'){it.waarde=schoon(e.value).slice(0,200);}
+    lijst.push(it);
+  }
+  // alleen het formulier waar je in bezig bent, of anders het grootste formulier op de pagina
+  const tel=new Map(); for(const it of lijst){const f=it.els[0].form||null; tel.set(f,(tel.get(f)||0)+1);}
+  let kies=undefined; const act=document.activeElement; const af=act&&act.form;
+  if(af&&tel.has(af)) kies=af; else {let best=-1; for(const [f,n] of tel){ if(n>best){best=n; kies=f;} }}
+  if(tel.size>1) lijst=lijst.filter(it=>(it.els[0].form||null)===kies);
+  window.__buddyVelden=lijst;
+  let b=null;
+  if(kies) b=[...kies.querySelectorAll('button[type=submit],button:not([type]),input[type=submit]')].find(zicht)||null;
+  if(!b) b=[...document.querySelectorAll('button[type=submit],input[type=submit]')].find(zicht)||null;
+  window.__buddyKnop=b;
+  const knop=b?schoon(b.innerText||b.value||b.getAttribute('aria-label')||''):'';
+  return {velden:lijst.map((x,i)=>({i:i,soort:x.soort,label:x.label,naam:x.naam,id:x.id,ac:x.ac,type:x.type,verplicht:x.verplicht,
+          opties:x.opties.slice(0,400),waarde:(x.soort=='wachtwoord'||x.soort=='betaal')?'':x.waarde})), knop:knop, formulier:!!kies};
+})()
+"""
+
+# 0.10: een veld laten zien (geel kader). Bij wachtwoord/betaalveld de cursor erin zetten, zodat je ZELF kunt typen.
+FOCUS_JS = r"""
+(function(i){
+  const it=(window.__buddyVelden||[])[i]; if(!it) return false; const e=it.els[0];
+  e.scrollIntoView({block:'center'}); e.style.outline='4px solid #ffd84d'; e.style.outlineOffset='2px';
+  if(it.soort=='wachtwoord'||it.soort=='betaal') e.focus();
+  return true;
+})(%d)
+"""
+
+# 0.10: een veld invullen (alleen gewone velden; wachtwoord en betaal NOOIT). Groen kader = ingevuld.
+VUL_JS = r"""
+(function(i,w){
+  const it=(window.__buddyVelden||[])[i]; if(!it) return '';
+  if(it.soort=='wachtwoord'||it.soort=='betaal') return '';
+  const k=window.__buddyKlik; window.__buddyKlik=false;
+  let e=it.els[0], uit='';
+  try{
+    if(it.soort=='keuze'){ e.selectedIndex=w; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); uit=((e.options[w]||{}).text||'').trim(); }
+    else if(it.soort=='vinkje'){ if(e.checked!==!!w) e.click(); uit=e.checked?'aan':'uit'; }
+    else if(it.soort=='rondje'){ e=it.els[w]; if(e){ e.click(); uit=it.opties[w]; } }
+    else {
+      const proto=e.tagName=='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+      e.focus(); Object.getOwnPropertyDescriptor(proto,'value').set.call(e,w);
+      e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); e.blur();
+      uit=e.value;
+    }
+  } finally { window.__buddyKlik=k; }
+  if(e){ e.style.outline='4px solid #78e696'; e.style.outlineOffset='2px'; }
+  return uit;
+})(%d, %s)
+"""
+
+# 0.10: op de verstuurknop drukken. ALLEEN na een laatste JA van de gebruiker.
+VERSTUUR_JS = r"""
+(function(){
+  const k=window.__buddyKlik; window.__buddyKlik=false;
+  try{
+    const b=window.__buddyKnop; const l=window.__buddyVelden||[];
+    if(b&&b.isConnected){ b.click(); return 'knop'; }
+    const f=l.length?l[0].els[0].form:null;
+    if(f){ if(f.requestSubmit) f.requestSubmit(); else f.submit(); return 'formulier'; }
+    return '';
+  } finally { window.__buddyKlik=k; }
+})()
+"""
+
+
 def adres_naar_url(t):
     """Wat pa in het adresvak typt: een adres of gewoon een zoekwoord."""
     from PyQt6.QtCore import QUrl

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><title>Buddy testformulier</title>
+<style>
+ body{font-family:Segoe UI,Arial,sans-serif;background:#f4f1fb;color:#1d1830;margin:0;padding:30px;font-size:21px}
+ .vel{max-width:760px;margin:0 auto;background:#fff;border:3px solid #7F77DD;border-radius:16px;padding:28px 36px}
+ h1{color:#4a3d8f;margin-top:0} .uitleg{background:#fff7d6;border:2px solid #e6c34a;border-radius:10px;padding:12px 16px;font-size:18px}
+ label{display:block;margin-top:16px;font-weight:600}
+ input[type=text],input[type=email],input[type=tel],input[type=password],select,textarea{font-size:21px;padding:8px 10px;width:100%;box-sizing:border-box;border:2px solid #b5aee0;border-radius:8px}
+ .rij{display:flex;gap:14px}.rij>div{flex:1}
+ fieldset{border:2px solid #b5aee0;border-radius:8px;margin-top:16px} legend{font-weight:600;padding:0 6px}
+ fieldset label{display:inline;font-weight:400;margin-right:18px}
+ .vink{font-weight:400} button{margin-top:22px;font-size:22px;padding:10px 26px;background:#4a3d8f;color:#fff;border:none;border-radius:10px;cursor:pointer}
+ #uit{display:none;background:#e3f7e8;border:3px solid #3aa75a;border-radius:12px;padding:18px 22px;margin-top:20px}
+ #uit td{padding:3px 14px 3px 0;vertical-align:top}
+</style></head><body><div class="vel">
+<h1>Testformulier voor Drave Visual Buddy</h1>
+<p class="uitleg">Dit is een <b>oefenformulier</b>. Er wordt niets echt verstuurd: alles blijft op deze pc.
+Druk links in Buddy op <b>Formulier invullen</b>.</p>
+<form id="f">
+ <div class="rij"><div><label for="vn">Voornaam</label><input type="text" id="vn" name="voornaam" autocomplete="given-name" required></div>
+ <div><label for="an">Achternaam</label><input type="text" id="an" name="achternaam" autocomplete="family-name" required></div></div>
+ <div class="rij"><div style="flex:3"><label for="st">Straat</label><input type="text" id="st" name="straat"></div>
+ <div style="flex:1"><label for="hn">Huisnummer</label><input type="text" id="hn" name="huisnummer"></div></div>
+ <div class="rij"><div><label for="pc">Postcode</label><input type="text" id="pc" name="postcode" autocomplete="postal-code"></div>
+ <div><label for="wp">Woonplaats</label><input type="text" id="wp" name="woonplaats"></div></div>
+ <label for="em">E-mailadres</label><input type="email" id="em" name="email" required>
+ <label for="tel">Telefoonnummer</label><input type="tel" id="tel" name="telefoon">
+ <label for="ld">Land</label><select id="ld" name="land"><option value="">Kies een land</option><option>Nederland</option><option>België</option><option>Duitsland</option><option>Curaçao</option><option>Aruba</option></select>
+ <fieldset><legend>Waar gaat uw bericht over?</legend>
+  <label><input type="radio" name="soort" value="vraag"> Een vraag</label>
+  <label><input type="radio" name="soort" value="tip"> Een tip</label>
+  <label><input type="radio" name="soort" value="compliment"> Een compliment</label></fieldset>
+ <label for="br">Uw bericht</label><textarea id="br" name="bericht" rows="4"></textarea>
+ <label for="ww">Wachtwoord (oefening: Buddy vult dit NOOIT in)</label><input type="password" id="ww" name="wachtwoord">
+ <label for="ib">IBAN-rekeningnummer (oefening: Buddy vult dit NOOIT in)</label><input type="text" id="ib" name="iban">
+ <label class="vink"><input type="checkbox" name="nieuwsbrief"> Ik wil de nieuwsbrief ontvangen</label>
+ <label class="vink"><input type="checkbox" name="akkoord" required> Ik ga akkoord met de voorwaarden</label>
+ <button type="submit">Verzenden</button>
+</form>
+<div id="uit"><h2>Ontvangen (alleen op deze pc, er is niets verstuurd)</h2><table id="tab"></table></div>
+</div>
+<script>
+document.getElementById('f').addEventListener('submit',function(e){
+ e.preventDefault(); const t=document.getElementById('tab'); t.innerHTML='';
+ for(const el of this.elements){ if(!el.name) continue;
+  let w;
+  if(el.type=='radio'){ if(!el.checked) continue; w=el.parentElement.innerText.trim(); }
+  else if(el.type=='checkbox'){ w=el.checked?'ja':'nee'; }
+  else if(el.type=='password'||el.name=='iban'){ w=el.value?'(ingevuld, wordt niet getoond)':'(leeg)'; }
+  else w=el.value||'(leeg)';
+  const r=t.insertRow(); r.insertCell().textContent=el.name; r.insertCell().textContent=w; }
+ const u=document.getElementById('uit'); u.style.display='block'; u.scrollIntoView({behavior:'smooth'});
+});
+</script></body></html>

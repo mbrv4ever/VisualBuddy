@@ -19,6 +19,7 @@
   - Langzamer of sneller voorlezen; Buddy onthoudt het.
 - **De Buddy Browser** – grote knoppen, de pagina groter of kleiner (A– / A+), en **Leesmodus**: alleen het verhaal, groot en rustig, zonder reclame en menu's.
 - **Lees mail en Controleer mail** – open je webmail (bijvoorbeeld Gmail) in de Buddy Browser. Buddy leest de mail voor, en zegt of hij te vertrouwen is. Links die liegen krijgen een dik **rood kader**. Je logt zelf in: Buddy ziet je wachtwoord nooit.
+- **Formulier invullen** *(nieuw in 0.10)* – Buddy gaat een formulier veld voor veld met je langs en vult pas iets in als jij **JA** zegt. Hij leest terug wat hij invult en vraagt aan het eind of hij op Versturen mag drukken. Je naam, adres en e-mail zet je één keer in **Mijn gegevens** (blijft op je eigen pc). **Wachtwoorden typ je altijd zelf; bank- en betaalgegevens vult Buddy nooit in.** Oefenen kan met **Testformulier openen.bat**.
 - **Pc-hulp** – Buddy kijkt je pc na en vertelt in gewone taal hoe het gaat. Opruimen alleen na **JA**, en alles gaat naar de prullenbak.
 - **Bescherm mij** – is dit bericht echt? Is deze website echt? Kijkt er iemand mee? Plus de gouden regels tegen oplichters.
 - **Instellingen** – 20 klusjes in gewone taal (*muis groter*, *ik hoor niets*). Buddy doet het voor je na **JA**, met **Terugzetten**, of laat zien waar het staat.
@@ -27,16 +28,16 @@
 
 ## 🔒 Veilig
 
-- Buddy verandert **nooit** iets zonder het eerst te vragen. Jij drukt zelf op JA.
+- Buddy verandert **nooit** iets zonder het eerst te vragen. Jij drukt zelf op JA. Ook een formulier versturen gebeurt alleen na JA.
 - Je beveiliging (virusscanner, firewall) verandert Buddy nooit zelf.
 - Inloggen en cookies van de Buddy Browser blijven in de map `browserdata` naast de app.
 - **Alles blijft op je eigen pc.**
 
-*Versie 0.9*
+*Versie 0.10*
 
 ## ⬇️ Downloaden (Windows, geen Python nodig)
 
-### [👉 Download Drave Visual Buddy 0.9](https://github.com/mbrv4ever/VisualBuddy/releases/latest)
+### [👉 Download Drave Visual Buddy 0.10](https://github.com/mbrv4ever/VisualBuddy/releases/latest)
 
 1. Klik op de link en download het **.zip**-bestand.
 2. Pak het uit: rechtsklik → **Alles uitpakken...**

@@ -11,7 +11,7 @@ s=ParagraphStyle('s',fontName='Helvetica',fontSize=14,leading=19,textColor=HexCo
 h=ParagraphStyle('h',fontName='Helvetica-Bold',fontSize=18,leading=23,textColor=P,spaceBefore=12,spaceAfter=6)
 b=ParagraphStyle('b',fontName='Helvetica',fontSize=14,leading=20,textColor=D,spaceAfter=6)
 L=[Paragraph('Drave Visual Buddy - snelgids',t),
-   Paragraph('Versie 0.9. Buddy leest hardop voor wat er op je scherm staat, en kijkt je pc na met de Pc-hulp. Alles zit nu in EEN venster: links de Buddy-knoppen, rechts de Buddy Browser. Voor blinden, slechtzienden en iedereen die het lastig vindt op de pc.',s)]
+   Paragraph('Versie 0.10. Buddy leest hardop voor wat er op je scherm staat, helpt je een formulier invullen, en kijkt je pc na met de Pc-hulp. Alles zit nu in EEN venster: links de Buddy-knoppen, rechts de Buddy Browser. Voor blinden, slechtzienden en iedereen die het lastig vindt op de pc.',s)]
 def blok(kop,regels,plaatje=None):
     samen=[Paragraph(kop,h)]
     if plaatje and os.path.exists(os.path.join(HERE,'gids',plaatje)):
@@ -63,8 +63,17 @@ blok('Bescherm mij en Instellingen', [
  '<b>Bescherm mij</b>: <b>Kijkt er iemand mee?</b> (programma&#39;s zoals AnyDesk of TeamViewer, met <b>Stop het meekijken NU</b> na JA), <b>Is dit bericht echt?</b> en <b>Is deze website echt?</b> (plakken en Controleer: groen, geel of rood met uitleg), en de <b>Gouden regels</b> tegen oplichters.',
  '<b>Instellingen</b>: 20 klusjes. Typ wat je wilt in gewone woorden (bijvoorbeeld <b>ik hoor niets</b> of <b>muis groter</b>). Buddy doet het zelf na JA (geluid, muispijl, vergrootglas, Verteller, donker/licht, dubbelklik, printer, meestarters, updates), met <b>Terugzetten zoals het was</b>. Of hij opent de goede pagina en vertelt stap voor stap wat je moet doen.',
  'Alles wordt voorgelezen. <b>F8</b> of <b>F9</b> = nog een keer. Je beveiliging verandert Buddy nooit zelf.'],'gids_bes.png')
+blok('Formulier invullen (nieuw in 0.10)', [
+ 'Eerst een keer: klik links op <b>Mijn gegevens</b>. Vul je naam, adres en e-mail in en druk op <b>Opslaan</b>. Dit blijft alleen op je eigen pc, in de map van Buddy (het bestand <b>mijn_gegevens.json</b>).',
+ 'Open een pagina met een formulier in de Buddy Browser en klik links op <b>Formulier invullen</b>. Buddy zegt hoeveel velden er zijn en gaat ze een voor een langs.',
+ 'Bovenaan de pagina staat dan een groot geel vak met de vraag, en de knoppen <b>JA</b>, <b>NEE</b>, <b>Overslaan</b> en <b>Stop invullen</b>. Het veld waar het over gaat krijgt een <b>geel kader</b>, en wordt <b>groen</b> als het ingevuld is.',
+ 'Past iets uit Mijn gegevens, dan vraagt Buddy: <i>Zal ik invullen: Breda?</i> Alleen bij <b>JA</b> vult hij het in. Bij <b>NEE</b> typ je zelf in het witte vak.',
+ 'Typ je zelf iets in het witte vak, druk dan op <b>Verder</b> (of Enter). Buddy leest het terug en vraagt <i>Goed zo?</i> Pas na JA vult hij het in.',
+ 'Een keuzelijst: Buddy noemt de keuzes met een nummer. Typ het nummer (of de naam) en druk op Verder. Een vinkje: JA = aanvinken, NEE = niet aanvinken.',
+ '<b>Wachtwoord</b>: dat typ je altijd zelf. Buddy zet de cursor in het vak, kijkt niet mee en onthoudt het niet. <b>Bank, pas, IBAN, BSN of betalen</b>: dat vult Buddy nooit in.',
+ 'Aan het eind leest Buddy voor wat hij heeft ingevuld en vraagt: <i>Zal ik op de knop drukken?</i> Alleen bij <b>JA</b> wordt het verstuurd. Bij NEE kun je alles zelf nakijken.'])
 blok('Veilig',[
- 'Buddy leest alleen. Hij klikt niets, typt niets en verstuurt niets. De Pc-hulp ruimt alleen op als jij op JA drukt.',
+ 'Buddy vult alleen iets in of verstuurt iets als jij op JA drukt. Wachtwoorden en bankgegevens: nooit. De Pc-hulp ruimt alleen op als jij op JA drukt.',
  'Inloggen en cookies van de Buddy Browser blijven in de map <b>browserdata</b> naast de app. Niet op C:, niet in de cloud.',
  'De stem is Leon, met de uitspraaklijst van DraveLeon. Alles blijft op je eigen pc.'])
 blok('Wat komt nog',[ 'Praten tegen Buddy, samen een klus doen, en post voorlezen via de camera.'])
